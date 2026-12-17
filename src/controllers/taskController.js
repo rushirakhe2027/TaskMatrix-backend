@@ -1,6 +1,7 @@
 const Task = require('../models/Task');
 const Notification = require('../models/Notification');
 const Project = require('../models/Project');
+const { buildDeveloperProjectFilter } = require('../utils/projectHelpers');
 
 exports.createTask = async (req, res) => {
     try {
@@ -121,13 +122,8 @@ exports.deleteTask = async (req, res) => {
 
 exports.getMyTasks = async (req, res) => {
     try {
-        // Find all projects where the user is a member OR owner
-        const userProjects = await Project.find({
-            $or: [
-                { owner: req.user._id },
-                { 'members.user': req.user._id }
-            ]
-        });
+        // Find all projects where the user is a member, owner, or assigned developer
+        const userProjects = await Project.find(buildDeveloperProjectFilter(req.user));
         const projectIds = userProjects.map(p => p._id);
 
         // Find all tasks in those projects

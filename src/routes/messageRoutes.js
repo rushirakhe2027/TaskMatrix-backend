@@ -1,12 +1,12 @@
 const express = require('express');
 const messageController = require('../controllers/messageController');
-const { protect } = require('../middleware/auth');
+const { protect, blockStudents } = require('../middleware/auth');
 
 const { uploadMessageImage } = require('../middleware/upload');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, blockStudents);
 
 router.get('/conversations', messageController.getConversations);
 router.get('/:userId', messageController.getMessages);

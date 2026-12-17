@@ -14,12 +14,26 @@ const protect = async (req, res, next) => {
             return res.status(401).json({ message: 'Not authorized, no token' });
         }
 
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = await User.findById(decoded.id).select('-password');
+        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret_key');
+        const user = await User.findById(decoded.id).select('-password');
+        if (!user) {
+            return res.status(401).json({ message: 'Not authorized, user not found' });
+        }
+        req.user = user;
         next();
     } catch (error) {
         res.status(401).json({ message: 'Not authorized, token failed' });
     }
+};
+
+const blockStudents = (req, res, next) => {
+    if (!req.user || req.user.role === 'student') {
+        return res.status(403).json({
+            status: 'fail',
+            message: 'Student access is restricted to the project intake form only',
+        });
+    }
+    next();
 };
 
 const restrictTo = (...roles) => {
@@ -31,4 +45,4 @@ const restrictTo = (...roles) => {
     };
 };
 
-module.exports = { protect, restrictTo };
+module.exports = { protect, blockStudents, restrictTo };

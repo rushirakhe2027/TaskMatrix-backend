@@ -1,12 +1,12 @@
 const express = require('express');
 const projectController = require('../controllers/projectController');
-const { protect } = require('../middleware/auth');
+const { protect, blockStudents } = require('../middleware/auth');
 
 const { uploadProjectAttachment } = require('../middleware/upload');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, blockStudents);
 
 router.route('/')
     .get(projectController.getAllProjects)

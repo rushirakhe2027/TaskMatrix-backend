@@ -1,27 +1,11 @@
 const Project = require("../models/Project");
 const Board = require("../models/Board");
-const User = require("../models/User");
 const Task = require("../models/Task");
-
-const updateUserRevenue = async (userId) => {
-  const projects = await Project.find({
-    owner: userId,
-    status: { $ne: "deleted" },
-  });
-  let total = 0;
-  let received = 0;
-
-  projects.forEach((p) => {
-    total += p.price || 0;
-    received += p.paidAmount || 0;
-  });
-
-  await User.findByIdAndUpdate(userId, {
-    totalRevenue: total,
-    receivedRevenue: received,
-    remainingRevenue: total - received,
-  });
-};
+const { getMatchedDeveloperNamesForUser } = require("../constants/developers");
+const {
+  updateUserRevenue,
+  buildDeveloperProjectFilter,
+} = require("../utils/projectHelpers");
 
 exports.createProject = async (req, res) => {
   try {
@@ -58,10 +42,49 @@ exports.createProject = async (req, res) => {
 
 exports.getAllProjects = async (req, res) => {
   try {
+    const filter = buildDeveloperProjectFilter(req.user);
     const projects = await Project.find({
-      $or: [{ owner: req.user._id }, { "members.user": req.user._id }],
+      ...filter,
       status: { $ne: "deleted" },
-    }).populate("owner", "name email avatar");
+    })
+      .populate("owner", "name email avatar photo")
+      .populate("members.user", "name email avatar photo");
+
+    // Backfill membership/ownership if a canonical developer signed up after student intake
+    const matchedDevNames = getMatchedDeveloperNamesForUser(req.user.name);
+    if (matchedDevNames.length > 0 && projects.length > 0) {
+      let ownerBackfilled = false;
+      for (const project of projects) {
+        let modified = false;
+        const alreadyMember = project.members?.some(
+          (m) => (m.user?._id || m.user)?.toString() === req.user._id.toString(),
+        );
+        const matchesAssigned = project.assignedDevelopers?.some((d) =>
+          matchedDevNames.includes(d.name),
+        );
+        if (matchesAssigned && !alreadyMember) {
+          project.members.push({ user: req.user._id, role: "admin" });
+          modified = true;
+        }
+        if (
+          !project.owner &&
+          project.assignedDevelopers?.[0]?.name &&
+          matchedDevNames.includes(project.assignedDevelopers[0].name)
+        ) {
+          project.owner = req.user._id;
+          modified = true;
+          ownerBackfilled = true;
+        }
+        if (modified) {
+          await project.save();
+          await project.populate("owner", "name email avatar photo");
+          await project.populate("members.user", "name email avatar photo");
+        }
+      }
+      if (ownerBackfilled) {
+        await updateUserRevenue(req.user._id);
+      }
+    }
 
     if (!projects || projects.length === 0) {
       return res.status(200).json({

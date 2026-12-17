@@ -1,10 +1,10 @@
 const express = require('express');
 const taskController = require('../controllers/taskController');
-const { protect } = require('../middleware/auth');
+const { protect, blockStudents } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, blockStudents);
 
 router.route('/')
     .post(taskController.createTask);

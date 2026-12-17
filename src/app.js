@@ -41,6 +41,7 @@ const taskRoutes = require('./routes/taskRoutes');
 const userRoutes = require('./routes/userRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const intakeRoutes = require('./routes/intakeRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 
 // Routes
 app.get('/health', (req, res) => {
@@ -54,6 +55,7 @@ app.use('/api/v1/boards', boardRoutes);
 app.use('/api/v1/tasks', taskRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/messages', messageRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
 
 // Error Handling Middleware
 app.use((err, req, res, next) => {

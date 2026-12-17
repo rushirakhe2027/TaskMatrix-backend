@@ -10,8 +10,10 @@ const {
     ACADEMIC_YEARS,
     PAYMENT_MODES,
     findMatchingDeveloperUser,
+    nameMatchesDeveloper,
 } = require('../constants/developers');
 const { updateUserRevenue } = require('../utils/projectHelpers');
+const { sendIntakeNotificationEmails } = require('../utils/mailer');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[+\d\s()-]{7,20}$/;
@@ -152,11 +154,12 @@ exports.submitStudentIntake = async (req, res) => {
         }
 
         // Match canonical developer names to existing developer accounts (non-student users)
-        const workspaceUsers = await User.find({ role: { $ne: 'student' } }).select('_id name role');
+        const workspaceUsers = await User.find({ role: { $ne: 'student' } }).select('_id name email role');
 
         const assignedDevelopers = [];
         const memberIdsSeen = new Set();
         const members = [];
+        const developerEmails = [];
 
         normalizedDevs.forEach((devName, idx) => {
             const matchedUser = findMatchingDeveloperUser(devName, workspaceUsers);
@@ -172,8 +175,23 @@ exports.submitStudentIntake = async (req, res) => {
                     user: matchedUser._id,
                     role: 'admin',
                 });
+                if (matchedUser.email) {
+                    developerEmails.push(matchedUser.email);
+                }
             }
         });
+
+        // Always notify CEO/Admin (Rushikesh) in-app in TaskMatrix as well
+        const adminNotifyEmail = (process.env.ADMIN_NOTIFY_EMAIL || 'rushirakhe0020@gmail.com').toLowerCase();
+        const adminUser = workspaceUsers.find(
+            (u) =>
+                String(u.email || '').toLowerCase() === adminNotifyEmail ||
+                nameMatchesDeveloper(u.name, 'RUSHIKESH RAKHE')
+        );
+        const notificationRecipientIds = [...new Set([
+            ...members.map((m) => m.user.toString()),
+            ...(adminUser ? [adminUser._id.toString()] : []),
+        ])];
 
         const primaryOwnerId = members.length > 0 ? members[0].user : undefined;
         const referenceCode = `TM-${new Date().getFullYear().toString().slice(-2)}-${crypto
@@ -221,14 +239,14 @@ exports.submitStudentIntake = async (req, res) => {
             ],
         });
 
-        // Best-effort developer notification
-        if (members.length > 0) {
+        // Best-effort in-app developer & CEO notifications in TaskMatrix
+        if (notificationRecipientIds.length > 0) {
             try {
-                const notifications = members.map((m) => ({
-                    recipient: m.user,
+                const notifications = notificationRecipientIds.map((recipientId) => ({
+                    recipient: recipientId,
                     type: 'project_update',
-                    title: 'New Student Project Intake',
-                    message: `${sanitizedGroup[0].name} submitted "${cleanTitle}" (${referenceCode})`,
+                    title: `New Invoice INV-${referenceCode}`,
+                    message: `${sanitizedGroup[0].name} submitted "${cleanTitle}" • Total ₹${parsedTotalCost.toLocaleString('en-IN')} / Advance ₹${parsedAdvancePaid.toLocaleString('en-IN')}`,
                     relatedResource: { resourceId: project._id, resourceType: 'Project' },
                 }));
                 await Notification.insertMany(notifications);
@@ -239,34 +257,56 @@ exports.submitStudentIntake = async (req, res) => {
 
         const remainingAmount = parsedTotalCost - parsedAdvancePaid;
 
+        const receipt = {
+            referenceCode: project.referenceCode,
+            projectTitle: project.name,
+            selectedDevelopers: assignedDevelopers.map((d) => ({
+                name: d.name,
+                isPrimary: d.isPrimary,
+            })),
+            studentGroup: project.studentGroup.map((s) => ({
+                name: s.name,
+                email: s.email,
+                phone: s.phone,
+            })),
+            academicDetails: project.academicDetails,
+            category: project.category,
+            techStack: project.techStack,
+            deadline: project.deadline,
+            totalCost: project.price,
+            advancePaid: project.paidAmount,
+            remainingAmount,
+            paymentDetails: project.paymentDetails,
+            description: project.description,
+            expectedOutcome: project.expectedOutcome,
+            status: project.status,
+            submittedAt: project.createdAt,
+        };
+
+        // Must await before sending response on Vercel Serverless
+        let emailNotification = {
+            configured: false,
+            teamNotified: [],
+            studentsNotified: [],
+        };
+        try {
+            emailNotification = await sendIntakeNotificationEmails({
+                project,
+                receipt,
+                developerEmails,
+            });
+        } catch (mailErr) {
+            console.error('Intake email error (non-fatal):', mailErr.message);
+            emailNotification.errors = [mailErr.message];
+        }
+
         // Return sanitized receipt only (never expose internal workspace user IDs or internal project arrays)
         res.status(201).json({
             status: 'success',
             data: {
                 receipt: {
-                    referenceCode: project.referenceCode,
-                    projectTitle: project.name,
-                    selectedDevelopers: assignedDevelopers.map((d) => ({
-                        name: d.name,
-                        isPrimary: d.isPrimary,
-                    })),
-                    studentGroup: project.studentGroup.map((s) => ({
-                        name: s.name,
-                        email: s.email,
-                        phone: s.phone,
-                    })),
-                    academicDetails: project.academicDetails,
-                    category: project.category,
-                    techStack: project.techStack,
-                    deadline: project.deadline,
-                    totalCost: project.price,
-                    advancePaid: project.paidAmount,
-                    remainingAmount,
-                    paymentDetails: project.paymentDetails,
-                    description: project.description,
-                    expectedOutcome: project.expectedOutcome,
-                    status: project.status,
-                    submittedAt: project.createdAt,
+                    ...receipt,
+                    emailNotification,
                 },
             },
         });

@@ -48,7 +48,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/intake', intakeRoutes);
+app.use('/api/v1/intake', cors(), intakeRoutes);
 app.use('/api/v1/projects', projectRoutes);
 app.use('/api/v1/boards', boardRoutes);
 app.use('/api/v1/tasks', taskRoutes);

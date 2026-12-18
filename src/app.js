@@ -12,15 +12,24 @@ const app = express();
 //     crossOriginResourcePolicy: false,
 //     contentSecurityPolicy: false,
 // }));
-app.use(cors({
+const globalCors = cors({
     origin: [
         process.env.CLIENT_URL,
+        process.env.STUDENT_PORTAL_URL,
         'http://localhost:5173',
         'http://localhost:3000',
-        'https://task-matrix-seven.vercel.app'
+        'https://task-matrix-seven.vercel.app',
+        'https://r-tech-student-portal-eight.vercel.app'
     ].filter(Boolean),
     credentials: true,
-}));
+});
+
+app.use((req, res, next) => {
+    if (req.path.startsWith('/api/v1/intake')) {
+        return next();
+    }
+    return globalCors(req, res, next);
+});
 
 app.get('/', (req, res) => {
     res.status(200).send('TaskMatrix API is Running');
@@ -49,7 +58,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/intake', cors(), intakeRoutes);
+app.use('/api/v1/intake', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), intakeRoutes);
 app.use('/api/v1/projects', projectRoutes);
 app.use('/api/v1/boards', boardRoutes);
 app.use('/api/v1/tasks', taskRoutes);

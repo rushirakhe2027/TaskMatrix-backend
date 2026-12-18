@@ -1,6 +1,7 @@
 const Project = require("../models/Project");
 const Board = require("../models/Board");
 const Task = require("../models/Task");
+const Notification = require("../models/Notification");
 const { getMatchedDeveloperNamesForUser } = require("../constants/developers");
 const {
   updateUserRevenue,
@@ -173,7 +174,13 @@ exports.deleteProject = async (req, res) => {
 
     if (!project) return res.status(404).json({ message: "Project not found" });
 
-    await updateUserRevenue(project.owner);
+    await updateUserRevenue(project.owner || req.user._id);
+
+    try {
+      await Notification.deleteMany({ "relatedResource.resourceId": project._id });
+    } catch (notifyErr) {
+      console.error("Notification cleanup error (non-fatal):", notifyErr.message);
+    }
 
     res.status(204).json({ status: "success", data: null });
   } catch (err) {

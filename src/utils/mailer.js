@@ -2,6 +2,7 @@ const nodemailer = require('nodemailer');
 
 const DEFAULT_ADMIN_EMAIL = 'rushirakhe0020@gmail.com';
 const TASKMATRIX_APP_URL = (process.env.CLIENT_URL || 'https://task-matrix-seven.vercel.app').replace(/\/$/, '');
+const STUDENT_PORTAL_URL = (process.env.STUDENT_PORTAL_URL || 'https://r-tech-student-portal-eight.vercel.app').replace(/\/$/, '');
 
 const escapeHtml = (value = '') =>
     String(value)
@@ -65,19 +66,81 @@ const createTransporter = (cfg) => {
     });
 };
 
-const sendViaResend = async ({ apiKey, from, to, subject, html, text }) => {
+const sendViaResend = async ({ apiKey, from, to, subject, html, text, replyTo, attachments = [] }) => {
+    const payload = {
+        from,
+        to,
+        subject,
+        html,
+        text,
+    };
+    if (replyTo) {
+        payload.reply_to = replyTo;
+    }
+    if (attachments.length > 0) {
+        payload.attachments = attachments.map((att) => ({
+            filename: att.filename,
+            content: Buffer.isBuffer(att.content) ? att.content.toString('base64') : att.content,
+        }));
+    }
+
     const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ from, to, subject, html, text }),
+        body: JSON.stringify(payload),
     });
     if (!res.ok) {
         const bodyText = await res.text();
         throw new Error(`Resend HTTP ${res.status}: ${bodyText}`);
     }
+};
+
+const createMailDispatcher = () => {
+    const cfg = getMailConfig();
+    const transporter = createTransporter(cfg);
+
+    if (!transporter && !cfg.resendApiKey) {
+        return { configured: false, send: null };
+    }
+
+    const send = async ({ to, subject, html, text, replyTo, attachments = [] }) => {
+        const recipients = Array.isArray(to) ? to : [to];
+        if (transporter) {
+            await transporter.sendMail({
+                from: `"R TECH SOLUTIONS" <${cfg.fromEmail}>`,
+                to: recipients.join(', '),
+                subject,
+                html,
+                text,
+                ...(replyTo ? { replyTo } : {}),
+                ...(attachments.length > 0
+                    ? {
+                          attachments: attachments.map((att) => ({
+                              filename: att.filename,
+                              content: att.content,
+                              contentType: att.contentType,
+                          })),
+                      }
+                    : {}),
+            });
+        } else {
+            await sendViaResend({
+                apiKey: cfg.resendApiKey,
+                from: `R TECH SOLUTIONS <${cfg.fromEmail}>`,
+                to: recipients,
+                subject,
+                html,
+                text,
+                replyTo,
+                attachments,
+            });
+        }
+    };
+
+    return { configured: true, send };
 };
 
 const buildHtmlTemplate = ({ receipt, projectId, isTeamEmail }) => {
@@ -153,7 +216,7 @@ const buildHtmlTemplate = ({ receipt, projectId, isTeamEmail }) => {
                     </div>
                     <div><strong>1. Technical Review:</strong> Your assigned developer(s) are reviewing your abstract and expected outcome.</div>
                     <div><strong>2. WhatsApp Group Sync:</strong> Share your invoice PDF in the project WhatsApp group or ping <strong>+91 7264002076</strong> to kick off milestones.</div>
-                    <div><strong>3. Milestone Demos &amp; Delivery:</strong> Track progress through working demos until final handover &amp; balance settlement.</div>
+                    <div><strong>3. Live Student Portal:</strong> Sign in anytime at <a href="${escapeHtml(STUDENT_PORTAL_URL)}" style="color:#0f766e;font-weight:700;">R Tech Student Portal</a> using your Email ID, Phone Number, and Email OTP to track progress &amp; send instructions.</div>
                 </div>
             </div>
           `;
@@ -290,10 +353,9 @@ const buildPlainText = ({ receipt, projectId, isTeamEmail }) => {
 };
 
 exports.sendIntakeNotificationEmails = async ({ project, receipt, developerEmails = [] }) => {
-    const cfg = getMailConfig();
-    const transporter = createTransporter(cfg);
+    const dispatcher = createMailDispatcher();
 
-    if (!transporter && !cfg.resendApiKey) {
+    if (!dispatcher.configured) {
         return {
             configured: false,
             teamNotified: [],
@@ -325,30 +387,9 @@ exports.sendIntakeNotificationEmails = async ({ project, receipt, developerEmail
         errors: [],
     };
 
-    const sendMail = async ({ to, subject, html, text }) => {
-        if (transporter) {
-            await transporter.sendMail({
-                from: `"R TECH SOLUTIONS" <${cfg.fromEmail}>`,
-                to: to.join(', '),
-                subject,
-                html,
-                text,
-            });
-        } else {
-            await sendViaResend({
-                apiKey: cfg.resendApiKey,
-                from: `R TECH SOLUTIONS <${cfg.fromEmail}>`,
-                to,
-                subject,
-                html,
-                text,
-            });
-        }
-    };
-
     if (teamRecipients.length > 0) {
         try {
-            await sendMail({
+            await dispatcher.send({
                 to: teamRecipients,
                 subject: `New Registration Alert! ${receipt.projectTitle} (${invoiceNo}) — R TECH SOLUTIONS`,
                 html: buildHtmlTemplate({ receipt, projectId: project._id, isTeamEmail: true }),
@@ -363,7 +404,7 @@ exports.sendIntakeNotificationEmails = async ({ project, receipt, developerEmail
 
     if (studentRecipients.length > 0) {
         try {
-            await sendMail({
+            await dispatcher.send({
                 to: studentRecipients,
                 subject: `Thank You ${leadFirstName}! Your Project is Registered with R TECH SOLUTIONS (${invoiceNo})`,
                 html: buildHtmlTemplate({ receipt, projectId: project._id, isTeamEmail: false }),
@@ -377,4 +418,231 @@ exports.sendIntakeNotificationEmails = async ({ project, receipt, developerEmail
     }
 
     return results;
+};
+
+exports.sendStudentOtpEmail = async ({
+    email,
+    studentName,
+    projectTitle,
+    referenceCode,
+    otp,
+    purpose = 'login',
+}) => {
+    const dispatcher = createMailDispatcher();
+    if (!dispatcher.configured) {
+        return { configured: false, sent: false };
+    }
+
+    const isRegister = purpose === 'register';
+    const headerTag = isRegister
+        ? 'R TECH SOLUTIONS &bull; Project Registration Verification'
+        : 'R TECH SOLUTIONS &bull; Student Portal Login';
+    const leadCopy = isRegister
+        ? `Use this one-time verification code to verify your email and register your project <strong>${escapeHtml(projectTitle)}</strong>:`
+        : `Use this one-time verification code to access your project workspace for <strong>${escapeHtml(projectTitle)}</strong> (<code>${escapeHtml(referenceCode)}</code>):`;
+    const subjectLine = isRegister
+        ? `${otp} is your R Tech Project Registration OTP`
+        : `${otp} is your R Tech Student Portal Login OTP (${referenceCode})`;
+
+    const html = `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
+        <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+            <div style="background:#162467;color:#ffffff;padding:22px 24px;">
+                <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#a5f3fc;font-weight:700;">
+                    ${headerTag}
+                </div>
+                <h2 style="margin:6px 0 0;font-size:20px;font-weight:800;">Verification OTP Code</h2>
+            </div>
+            <div style="padding:24px;">
+                <p style="margin:0 0 12px;font-size:14px;color:#334155;">
+                    Hi <strong>${escapeHtml(studentName || 'Student')}</strong>,
+                </p>
+                <p style="margin:0 0 16px;font-size:13px;color:#475569;line-height:1.6;">
+                    ${leadCopy}
+                </p>
+                <div style="background:#f1f5f9;border:1px dashed #94a3b8;border-radius:12px;padding:18px;text-align:center;margin-bottom:16px;">
+                    <span style="font-size:30px;font-weight:800;letter-spacing:8px;color:#162467;">${escapeHtml(otp)}</span>
+                </div>
+                <p style="margin:0;font-size:12px;color:#64748b;">
+                    Valid for <strong>10 minutes</strong>. Never share this code with anyone outside your project group.
+                </p>
+            </div>
+        </div>
+    </div>`;
+
+    const text = isRegister
+        ? `R TECH SOLUTIONS — Project Registration Verification OTP\n\nHi ${studentName || 'Student'},\nYour OTP to verify email and register "${projectTitle}" is: ${otp}\nValid for 10 minutes.`
+        : `R TECH SOLUTIONS — Student Portal Login OTP\n\nHi ${studentName || 'Student'},\nYour OTP for ${projectTitle} (${referenceCode}) is: ${otp}\nValid for 10 minutes.`;
+
+    await dispatcher.send({
+        to: [email],
+        subject: subjectLine,
+        html,
+        text,
+    });
+
+    return { configured: true, sent: true };
+};
+
+const REQUEST_CATEGORY_LABELS = {
+    instruction: 'Project Instruction',
+    revision: 'Change / Revision Request',
+    review_slot: 'Review / Viva Slot Request',
+    payment_update: 'Installment Payment Proof',
+};
+
+exports.sendStudentInstructionEmail = async ({
+    project,
+    student,
+    requestEntry,
+    files = [],
+    developerEmails = [],
+}) => {
+    const dispatcher = createMailDispatcher();
+    if (!dispatcher.configured) {
+        return { configured: false, sentTo: [] };
+    }
+
+    const recipientSet = new Set(
+        [...getAdminNotifyEmails(), ...developerEmails]
+            .map((e) => String(e || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+    const recipients = [...recipientSet];
+    if (recipients.length === 0) {
+        return { configured: true, sentTo: [] };
+    }
+
+    const refCode = project.referenceCode || `PRJ-${String(project._id).slice(-6).toUpperCase()}`;
+    const categoryLabel = REQUEST_CATEGORY_LABELS[requestEntry.category] || 'Student Instruction';
+    const projectLink = `${TASKMATRIX_APP_URL}/projects/${project._id}`;
+    const attachmentNames = files.map((f) => f.originalname);
+
+    const html = `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
+        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+            <div style="background:#162467;color:#ffffff;padding:22px 26px;">
+                <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#a5f3fc;font-weight:700;">
+                    ${escapeHtml(categoryLabel)} &bull; ${escapeHtml(refCode)}
+                </div>
+                <h2 style="margin:6px 0 4px;font-size:19px;font-weight:800;">${escapeHtml(project.name)}</h2>
+                <p style="margin:0;font-size:12px;color:#cbd5e1;">
+                    From ${escapeHtml(student.name)} (${escapeHtml(student.email)} &bull; ${escapeHtml(student.phone)})
+                </p>
+            </div>
+            <div style="padding:24px 26px;">
+                <h3 style="margin:0 0 10px;font-size:16px;color:#0f172a;">${escapeHtml(requestEntry.subject)}</h3>
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:13px;color:#334155;line-height:1.65;margin-bottom:16px;">
+                    ${escapeHtml(requestEntry.message).replace(/\n/g, '<br/>')}
+                </div>
+
+                ${
+                    requestEntry.preferredSlot
+                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>Preferred Demo / Review Slot:</strong> ${escapeHtml(requestEntry.preferredSlot)}</p>`
+                        : ''
+                }
+                ${
+                    requestEntry.transactionRef || requestEntry.paidAmountClaimed
+                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>Payment Claim:</strong> ${requestEntry.paidAmountClaimed ? escapeHtml(formatINR(requestEntry.paidAmountClaimed)) : ''} ${requestEntry.transactionRef ? `(Ref: ${escapeHtml(requestEntry.transactionRef)})` : ''}</p>`
+                        : ''
+                }
+                ${
+                    requestEntry.driveLink
+                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>External Link:</strong> <a href="${escapeHtml(requestEntry.driveLink)}">${escapeHtml(requestEntry.driveLink)}</a></p>`
+                        : ''
+                }
+                ${
+                    attachmentNames.length > 0
+                        ? `<p style="margin:0 0 16px;font-size:12px;color:#0f766e;font-weight:700;">Attached Directly to This Email (${attachmentNames.length}): ${attachmentNames.map(escapeHtml).join(', ')}</p>`
+                        : ''
+                }
+
+                <a href="${escapeHtml(projectLink)}" style="display:inline-block;background:#121212;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:12px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;">
+                    Open Project in TaskMatrix &rarr;
+                </a>
+            </div>
+        </div>
+    </div>`;
+
+    const text = [
+        `[${categoryLabel}] ${project.name} (${refCode})`,
+        `From: ${student.name} (${student.email} | ${student.phone})`,
+        `Subject: ${requestEntry.subject}`,
+        '',
+        requestEntry.message,
+        requestEntry.preferredSlot ? `Preferred Slot: ${requestEntry.preferredSlot}` : '',
+        requestEntry.transactionRef ? `Transaction Ref: ${requestEntry.transactionRef}` : '',
+        requestEntry.paidAmountClaimed ? `Claimed Paid Amount: ${formatINR(requestEntry.paidAmountClaimed)}` : '',
+        requestEntry.driveLink ? `External Link: ${requestEntry.driveLink}` : '',
+        attachmentNames.length > 0 ? `Attached Files: ${attachmentNames.join(', ')}` : '',
+        `Open in TaskMatrix: ${projectLink}`,
+    ]
+        .filter(Boolean)
+        .join('\n');
+
+    const mailAttachments = files.map((f) => ({
+        filename: f.originalname,
+        content: f.buffer,
+        contentType: f.mimetype,
+    }));
+
+    await dispatcher.send({
+        to: recipients,
+        subject: `[${refCode}] ${categoryLabel}: ${requestEntry.subject} — ${student.name}`,
+        html,
+        text,
+        replyTo: student.email,
+        attachments: mailAttachments,
+    });
+
+    return { configured: true, sentTo: recipients };
+};
+
+exports.sendStudentPortalUpdateEmail = async ({
+    project,
+    recipientEmails = [],
+    heading,
+    title,
+    message,
+    stageLabel = '',
+}) => {
+    const dispatcher = createMailDispatcher();
+    const recipients = [...new Set(recipientEmails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
+    if (!dispatcher.configured || recipients.length === 0) {
+        return { configured: dispatcher.configured, sentTo: [] };
+    }
+
+    const refCode = project.referenceCode || `PRJ-${String(project._id).slice(-6).toUpperCase()}`;
+    const html = `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
+        <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+            <div style="background:#162467;color:#ffffff;padding:22px 26px;">
+                <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#a5f3fc;font-weight:700;">
+                    ${escapeHtml(heading || 'Project Progress Update')} &bull; ${escapeHtml(refCode)}
+                </div>
+                <h2 style="margin:6px 0 0;font-size:19px;font-weight:800;">${escapeHtml(project.name)}</h2>
+            </div>
+            <div style="padding:24px 26px;">
+                ${stageLabel ? `<div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#ecfeff;color:#0f766e;font-size:11px;font-weight:700;margin-bottom:10px;">Stage: ${escapeHtml(stageLabel)}</div>` : ''}
+                <h3 style="margin:0 0 8px;font-size:16px;color:#0f172a;">${escapeHtml(title)}</h3>
+                <p style="margin:0 0 18px;font-size:13px;color:#334155;line-height:1.65;">
+                    ${escapeHtml(message).replace(/\n/g, '<br/>')}
+                </p>
+                <a href="${escapeHtml(STUDENT_PORTAL_URL)}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:12px;font-weight:700;">
+                    Open R Tech Student Portal &rarr;
+                </a>
+            </div>
+        </div>
+    </div>`;
+
+    const text = `${heading || 'Project Update'} — ${project.name} (${refCode})\n${stageLabel ? `Stage: ${stageLabel}\n` : ''}\n${title}\n${message}\n\nCheck live details at: ${STUDENT_PORTAL_URL}`;
+
+    await dispatcher.send({
+        to: recipients,
+        subject: `[${refCode}] ${title} — R TECH SOLUTIONS`,
+        html,
+        text,
+    });
+
+    return { configured: true, sentTo: recipients };
 };

@@ -7,6 +7,8 @@ const {
   updateUserRevenue,
   buildDeveloperProjectFilter,
 } = require("../utils/projectHelpers");
+const { ACADEMIC_STAGES, isValidHttpUrl } = require("../utils/studentHelpers");
+const { sendStudentPortalUpdateEmail } = require("../utils/mailer");
 
 exports.createProject = async (req, res) => {
   try {
@@ -242,6 +244,174 @@ exports.addAttachment = async (req, res) => {
     await project.save();
 
     res.status(200).json({ status: "success", data: { project } });
+  } catch (err) {
+    res.status(400).json({ status: "fail", message: err.message });
+  }
+};
+
+const VALID_STAGE_IDS = new Set(ACADEMIC_STAGES.map((s) => s.id));
+const VALID_REQUEST_STATUSES = new Set(["pending", "in_progress", "completed", "extra_scope"]);
+
+const loadProjectWithCounts = async (projectId) => {
+  const populatedProject = await Project.findById(projectId)
+    .populate("members.user", "name email avatar")
+    .populate("owner", "name email avatar");
+  const tasks = await Task.find({ project: projectId }).select("status");
+  const projectObj = populatedProject.toObject();
+  projectObj.totalTasks = tasks.length;
+  projectObj.completedTasks = tasks.filter((t) => t.status === "done").length;
+  return projectObj;
+};
+
+exports.addStudentUpdate = async (req, res) => {
+  try {
+    const title = String(req.body.title || "").trim();
+    const message = String(req.body.message || "").trim();
+    const stage = String(req.body.stage || "").trim();
+    const notifyByEmail = Boolean(req.body.notifyByEmail);
+
+    if (!title || !message) {
+      return res.status(400).json({ message: "Update title and message are required" });
+    }
+    if (stage && !VALID_STAGE_IDS.has(stage)) {
+      return res.status(400).json({ message: "Invalid academic stage" });
+    }
+
+    const project = await Project.findById(req.params.id);
+    if (!project) return res.status(404).json({ message: "Project not found" });
+
+    if (stage) {
+      project.academicStage = stage;
+    }
+
+    project.studentUpdates.push({
+      title,
+      message,
+      stage: stage || project.academicStage || "registered",
+      authorName: req.user?.name || "R Tech Team",
+    });
+
+    await project.save();
+
+    let emailNotification = { configured: false, sentTo: [] };
+    if (notifyByEmail && project.studentGroup?.length > 0) {
+      try {
+        const stageObj = ACADEMIC_STAGES.find((s) => s.id === (stage || project.academicStage));
+        emailNotification = await sendStudentPortalUpdateEmail({
+          project,
+          recipientEmails: project.studentGroup.map((s) => s.email),
+          heading: "New Progress Update",
+          title,
+          message,
+          stageLabel: stageObj?.label || "",
+        });
+      } catch (mailErr) {
+        console.error("STUDENT UPDATE MAIL ERROR:", mailErr.message);
+      }
+    }
+
+    const projectObj = await loadProjectWithCounts(project._id);
+    res.status(200).json({
+      status: "success",
+      data: { project: projectObj, emailNotification },
+    });
+  } catch (err) {
+    res.status(400).json({ status: "fail", message: err.message });
+  }
+};
+
+exports.updateStudentRequest = async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project) return res.status(404).json({ message: "Project not found" });
+
+    const requestEntry = project.studentRequests.id(req.params.requestId);
+    if (!requestEntry) {
+      return res.status(404).json({ message: "Student request not found" });
+    }
+
+    if (req.body.status !== undefined) {
+      if (!VALID_REQUEST_STATUSES.has(req.body.status)) {
+        return res.status(400).json({ message: "Invalid request status" });
+      }
+      requestEntry.status = req.body.status;
+    }
+
+    if (req.body.developerReply !== undefined) {
+      requestEntry.developerReply = String(req.body.developerReply || "").trim();
+      requestEntry.repliedByName = req.user?.name || "R Tech Team";
+      requestEntry.repliedAt = new Date();
+    }
+
+    await project.save();
+
+    let emailNotification = { configured: false, sentTo: [] };
+    if (req.body.notifyByEmail && project.studentGroup?.length > 0) {
+      try {
+        emailNotification = await sendStudentPortalUpdateEmail({
+          project,
+          recipientEmails: project.studentGroup.map((s) => s.email),
+          heading: `Request Status: ${requestEntry.status.replace("_", " ").toUpperCase()}`,
+          title: `Re: ${requestEntry.subject}`,
+          message:
+            requestEntry.developerReply ||
+            `Your request status was updated to ${requestEntry.status.replace("_", " ")}.`,
+        });
+      } catch (mailErr) {
+        console.error("STUDENT REQUEST REPLY MAIL ERROR:", mailErr.message);
+      }
+    }
+
+    const projectObj = await loadProjectWithCounts(project._id);
+    res.status(200).json({
+      status: "success",
+      data: { project: projectObj, emailNotification },
+    });
+  } catch (err) {
+    res.status(400).json({ status: "fail", message: err.message });
+  }
+};
+
+exports.updateDeliverables = async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project) return res.status(404).json({ message: "Project not found" });
+
+    if (req.body.academicStage !== undefined) {
+      if (!VALID_STAGE_IDS.has(req.body.academicStage)) {
+        return res.status(400).json({ message: "Invalid academic stage" });
+      }
+      project.academicStage = req.body.academicStage;
+    }
+
+    const nextDeliverables = {
+      liveDemoUrl: String(req.body.liveDemoUrl ?? project.deliverables?.liveDemoUrl ?? "").trim(),
+      githubUrl: String(req.body.githubUrl ?? project.deliverables?.githubUrl ?? "").trim(),
+      docsUrl: String(req.body.docsUrl ?? project.deliverables?.docsUrl ?? "").trim(),
+      videoUrl: String(req.body.videoUrl ?? project.deliverables?.videoUrl ?? "").trim(),
+      unlockCodeAfterFullPayment:
+        req.body.unlockCodeAfterFullPayment !== undefined
+          ? Boolean(req.body.unlockCodeAfterFullPayment)
+          : project.deliverables?.unlockCodeAfterFullPayment !== false,
+    };
+
+    const urlFields = [
+      ["Live Demo URL", nextDeliverables.liveDemoUrl],
+      ["GitHub URL", nextDeliverables.githubUrl],
+      ["Docs / PPT URL", nextDeliverables.docsUrl],
+      ["Demo Video URL", nextDeliverables.videoUrl],
+    ];
+    for (const [label, urlVal] of urlFields) {
+      if (!isValidHttpUrl(urlVal)) {
+        return res.status(400).json({ message: `${label} must start with http:// or https://` });
+      }
+    }
+
+    project.deliverables = nextDeliverables;
+    await project.save();
+
+    const projectObj = await loadProjectWithCounts(project._id);
+    res.status(200).json({ status: "success", data: { project: projectObj } });
   } catch (err) {
     res.status(400).json({ status: "fail", message: err.message });
   }

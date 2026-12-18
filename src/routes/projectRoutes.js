@@ -20,5 +20,8 @@ router.route('/:id')
 router.post('/:id/milestones', projectController.addMilestone);
 router.patch('/:id/milestones/:milestoneId', projectController.updateMilestone);
 router.post('/:id/attachments', uploadProjectAttachment, projectController.addAttachment);
+router.post('/:id/student-updates', projectController.addStudentUpdate);
+router.patch('/:id/student-requests/:requestId', projectController.updateStudentRequest);
+router.patch('/:id/deliverables', projectController.updateDeliverables);
 
 module.exports = router;

@@ -25,7 +25,10 @@ const globalCors = cors({
 });
 
 app.use((req, res, next) => {
-    if (req.path.startsWith('/api/v1/intake')) {
+    if (
+        req.path.startsWith('/api/v1/intake') ||
+        req.path.startsWith('/api/v1/student-portal')
+    ) {
         return next();
     }
     return globalCors(req, res, next);
@@ -51,6 +54,7 @@ const userRoutes = require('./routes/userRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const intakeRoutes = require('./routes/intakeRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const studentPortalRoutes = require('./routes/studentPortalRoutes');
 
 // Routes
 app.get('/health', (req, res) => {
@@ -59,6 +63,15 @@ app.get('/health', (req, res) => {
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/intake', cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }), intakeRoutes);
+app.use(
+    '/api/v1/student-portal',
+    cors({
+        origin: '*',
+        methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+    }),
+    studentPortalRoutes
+);
 app.use('/api/v1/projects', projectRoutes);
 app.use('/api/v1/boards', boardRoutes);
 app.use('/api/v1/tasks', taskRoutes);

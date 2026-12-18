@@ -141,6 +141,51 @@ const projectSchema = new mongoose.Schema({
         uploadedBy: { type: mongoose.Schema.ObjectId, ref: 'User' },
         createdAt: { type: Date, default: Date.now }
     }],
+    academicStage: {
+        type: String,
+        enum: ['registered', 'abstract_review', 'phase_1_demo', 'final_build', 'docs_viva', 'completed'],
+        default: 'registered',
+    },
+    studentUpdates: [{
+        title: { type: String, required: true, trim: true },
+        message: { type: String, required: true, trim: true },
+        stage: { type: String, trim: true, default: '' },
+        authorName: { type: String, trim: true, default: 'R Tech Team' },
+        createdAt: { type: Date, default: Date.now },
+    }],
+    studentRequests: [{
+        category: {
+            type: String,
+            enum: ['instruction', 'revision', 'review_slot', 'payment_update'],
+            default: 'instruction',
+        },
+        subject: { type: String, required: true, trim: true },
+        message: { type: String, required: true, trim: true },
+        attachmentNames: [{ type: String, trim: true }],
+        attachmentCount: { type: Number, default: 0 },
+        driveLink: { type: String, trim: true, default: '' },
+        preferredSlot: { type: String, trim: true, default: '' },
+        transactionRef: { type: String, trim: true, default: '' },
+        paidAmountClaimed: { type: Number, default: 0 },
+        submittedByName: { type: String, trim: true, default: '' },
+        submittedByEmail: { type: String, trim: true, lowercase: true, default: '' },
+        status: {
+            type: String,
+            enum: ['pending', 'in_progress', 'completed', 'extra_scope'],
+            default: 'pending',
+        },
+        developerReply: { type: String, trim: true, default: '' },
+        repliedByName: { type: String, trim: true, default: '' },
+        repliedAt: { type: Date },
+        createdAt: { type: Date, default: Date.now },
+    }],
+    deliverables: {
+        liveDemoUrl: { type: String, trim: true, default: '' },
+        githubUrl: { type: String, trim: true, default: '' },
+        docsUrl: { type: String, trim: true, default: '' },
+        videoUrl: { type: String, trim: true, default: '' },
+        unlockCodeAfterFullPayment: { type: Boolean, default: true },
+    },
 }, {
     timestamps: true,
 });

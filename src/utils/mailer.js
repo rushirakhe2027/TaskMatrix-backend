@@ -2,7 +2,7 @@ const nodemailer = require('nodemailer');
 
 const DEFAULT_ADMIN_EMAIL = 'rushirakhe0020@gmail.com';
 const TASKMATRIX_APP_URL = (process.env.CLIENT_URL || 'https://task-matrix-seven.vercel.app').replace(/\/$/, '');
-const STUDENT_PORTAL_URL = (process.env.STUDENT_PORTAL_URL || 'https://r-tech-student-portal-eight.vercel.app').replace(/\/$/, '');
+const STUDENT_PORTAL_URL = (process.env.STUDENT_PORTAL_URL || 'https://rtechstudentportal.online').replace(/\/$/, '');
 
 const escapeHtml = (value = '') =>
     String(value)

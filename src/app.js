@@ -19,7 +19,9 @@ const globalCors = cors({
         'http://localhost:5173',
         'http://localhost:3000',
         'https://task-matrix-seven.vercel.app',
-        'https://r-tech-student-portal-eight.vercel.app'
+        'https://r-tech-student-portal-eight.vercel.app',
+        'https://rtechstudentportal.online',
+        'https://www.rtechstudentportal.online'
     ].filter(Boolean),
     credentials: true,
 });

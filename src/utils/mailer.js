@@ -157,6 +157,8 @@ const buildHtmlTemplate = ({ receipt, projectId, isTeamEmail }) => {
         receipt.academicDetails?.collegeName,
         receipt.academicDetails?.branch,
         receipt.academicDetails?.academicYear,
+        receipt.academicDetails?.hodName ? `HOD: ${receipt.academicDetails.hodName}` : '',
+        receipt.academicDetails?.guideName ? `Guide: ${receipt.academicDetails.guideName}` : '',
     ]
         .filter(Boolean)
         .map(escapeHtml)
@@ -167,6 +169,7 @@ const buildHtmlTemplate = ({ receipt, projectId, isTeamEmail }) => {
             (s, i) => `
             <tr>
                 <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;">${i + 1}. ${escapeHtml(s.name)}</td>
+                <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;">${escapeHtml(s.prn || '-')} / ${escapeHtml(s.rollNo || '-')}</td>
                 <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;">${escapeHtml(s.email)}</td>
                 <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;">${escapeHtml(s.phone)}</td>
             </tr>`
@@ -278,6 +281,7 @@ const buildHtmlTemplate = ({ receipt, projectId, isTeamEmail }) => {
                     <thead>
                         <tr style="background:#f1f5f9;text-align:left;">
                             <th style="padding:8px 12px;font-size:11px;color:#475569;">Name</th>
+                            <th style="padding:8px 12px;font-size:11px;color:#475569;">PRN / Roll No</th>
                             <th style="padding:8px 12px;font-size:11px;color:#475569;">Email</th>
                             <th style="padding:8px 12px;font-size:11px;color:#475569;">Phone</th>
                         </tr>
@@ -320,7 +324,7 @@ const buildPlainText = ({ receipt, projectId, isTeamEmail }) => {
     const devs = (receipt.selectedDevelopers || []).map((d) => d.name).join(', ');
     const leadStudent = receipt.studentGroup?.[0] || {};
     const students = (receipt.studentGroup || [])
-        .map((s, i) => `${i + 1}. ${s.name} (${s.email}, ${s.phone})`)
+        .map((s, i) => `${i + 1}. ${s.name} (PRN: ${s.prn || '-'}, Roll: ${s.rollNo || '-'}, ${s.email}, ${s.phone})`)
         .join('\n');
 
     const intro = isTeamEmail
@@ -335,6 +339,8 @@ const buildPlainText = ({ receipt, projectId, isTeamEmail }) => {
         `Invoice No: ${invoiceNo}`,
         `Project: ${receipt.projectTitle}`,
         `Developer(s): ${devs}`,
+        receipt.academicDetails?.hodName ? `HOD Name: ${receipt.academicDetails.hodName}` : '',
+        receipt.academicDetails?.guideName ? `Project Guide: ${receipt.academicDetails.guideName}` : '',
         `Total Cost: ${formatINR(receipt.totalCost)}`,
         `Advance Paid: ${formatINR(receipt.advancePaid)} (${receipt.paymentDetails?.mode || 'Pending'})`,
         `Remaining Balance: ${formatINR(receipt.remainingAmount)}`,

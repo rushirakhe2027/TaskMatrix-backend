@@ -67,11 +67,23 @@ const projectSchema = new mongoose.Schema({
             required: true,
             trim: true,
         },
+        prn: {
+            type: String,
+            trim: true,
+            default: '',
+        },
+        rollNo: {
+            type: String,
+            trim: true,
+            default: '',
+        },
     }],
     academicDetails: {
         collegeName: { type: String, trim: true, default: '' },
         branch: { type: String, trim: true, default: '' },
         academicYear: { type: String, trim: true, default: '' },
+        hodName: { type: String, trim: true, default: '' },
+        guideName: { type: String, trim: true, default: '' },
     },
     techStack: {
         type: String,

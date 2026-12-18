@@ -36,23 +36,25 @@ const fail = (statusCode, message, extra = {}) => ({
 });
 
 const validateAndPrepareIntake = async (body) => {
-    const {
-        projectTitle,
-        selectedDevelopers,
-        groupMembers,
-        totalCost,
-        advancePaid,
-        paymentMode,
-        transactionId,
-        description,
-        expectedOutcome,
-        collegeName,
-        branch,
-        academicYear,
-        category,
-        techStack,
-        deadline,
-    } = body || {};
+        const {
+            projectTitle,
+            selectedDevelopers,
+            groupMembers,
+            totalCost,
+            advancePaid,
+            paymentMode,
+            transactionId,
+            description,
+            expectedOutcome,
+            collegeName,
+            branch,
+            academicYear,
+            hodName,
+            guideName,
+            category,
+            techStack,
+            deadline,
+        } = body || {};
 
     const cleanTitle = String(projectTitle || '').trim();
     if (!cleanTitle) {
@@ -83,6 +85,8 @@ const validateAndPrepareIntake = async (body) => {
         const email = normalizeEmail(member.email);
         const phone = String(member.phone || '').trim();
         const phoneNormalized = normalizePhone(phone);
+        const prn = String(member.prn || '').trim();
+        const rollNo = String(member.rollNo || '').trim();
 
         if (!name) {
             return fail(400, `Student #${i + 1}: Name is required`);
@@ -93,12 +97,18 @@ const validateAndPrepareIntake = async (body) => {
         if (!PHONE_REGEX.test(phone) || phoneNormalized.length < 7) {
             return fail(400, `Student #${i + 1}: Please provide a valid phone number`);
         }
+        if (!prn) {
+            return fail(400, `Student #${i + 1}: PRN Number is required`);
+        }
+        if (!rollNo) {
+            return fail(400, `Student #${i + 1}: Roll Number is required`);
+        }
         if (seenEmails.has(email) || seenPhones.has(phoneNormalized)) {
             return fail(400, `Student #${i + 1}: Duplicate email or phone number inside the same group form.`);
         }
         seenEmails.add(email);
         seenPhones.add(phoneNormalized);
-        sanitizedGroup.push({ name, email, phone });
+        sanitizedGroup.push({ name, email, phone, prn, rollNo });
     }
 
     const activeIntakeProjects = await Project.find({
@@ -155,6 +165,15 @@ const validateAndPrepareIntake = async (body) => {
         parsedDeadline = candidateDate;
     }
 
+    const cleanHodName = String(hodName || '').trim();
+    const cleanGuideName = String(guideName || '').trim();
+    if (!cleanHodName) {
+        return fail(400, 'HOD Name is required');
+    }
+    if (!cleanGuideName) {
+        return fail(400, 'Project Guide Name is required');
+    }
+
     return {
         data: {
             cleanTitle,
@@ -173,6 +192,8 @@ const validateAndPrepareIntake = async (body) => {
                 collegeName: String(collegeName || '').trim(),
                 branch: String(branch || '').trim(),
                 academicYear: String(academicYear || '').trim(),
+                hodName: cleanHodName,
+                guideName: cleanGuideName,
             },
         },
     };

@@ -325,25 +325,40 @@ exports.updateStudentRequest = async (req, res) => {
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ message: "Project not found" });
 
-    const requestEntry = project.studentRequests.id(req.params.requestId);
+    const requestEntry =
+      project.studentRequests.id(req.params.requestId) ||
+      project.studentRequests.find(
+        (entry) => String(entry._id) === String(req.params.requestId)
+      );
     if (!requestEntry) {
       return res.status(404).json({ message: "Student request not found" });
     }
+
+    const updateFields = {};
+    let nextStatus = requestEntry.status;
+    let nextReply = requestEntry.developerReply || "";
 
     if (req.body.status !== undefined) {
       if (!VALID_REQUEST_STATUSES.has(req.body.status)) {
         return res.status(400).json({ message: "Invalid request status" });
       }
-      requestEntry.status = req.body.status;
+      nextStatus = req.body.status;
+      updateFields["studentRequests.$.status"] = nextStatus;
     }
 
     if (req.body.developerReply !== undefined) {
-      requestEntry.developerReply = String(req.body.developerReply || "").trim();
-      requestEntry.repliedByName = req.user?.name || "R Tech Team";
-      requestEntry.repliedAt = new Date();
+      nextReply = String(req.body.developerReply || "").trim();
+      updateFields["studentRequests.$.developerReply"] = nextReply;
+      updateFields["studentRequests.$.repliedByName"] = req.user?.name || "R Tech Team";
+      updateFields["studentRequests.$.repliedAt"] = new Date();
     }
 
-    await project.save();
+    if (Object.keys(updateFields).length > 0) {
+      await Project.updateOne(
+        { _id: project._id, "studentRequests._id": requestEntry._id },
+        { $set: updateFields }
+      );
+    }
 
     let emailNotification = { configured: false, sentTo: [] };
     if (req.body.notifyByEmail && project.studentGroup?.length > 0) {
@@ -351,11 +366,11 @@ exports.updateStudentRequest = async (req, res) => {
         emailNotification = await sendStudentPortalUpdateEmail({
           project,
           recipientEmails: project.studentGroup.map((s) => s.email),
-          heading: `Request Status: ${requestEntry.status.replace("_", " ").toUpperCase()}`,
+          heading: `Request Status: ${nextStatus.replace("_", " ").toUpperCase()}`,
           title: `Re: ${requestEntry.subject}`,
           message:
-            requestEntry.developerReply ||
-            `Your request status was updated to ${requestEntry.status.replace("_", " ")}.`,
+            nextReply ||
+            `Your request status was updated to ${nextStatus.replace("_", " ")}.`,
         });
       } catch (mailErr) {
         console.error("STUDENT REQUEST REPLY MAIL ERROR:", mailErr.message);
@@ -368,6 +383,7 @@ exports.updateStudentRequest = async (req, res) => {
       data: { project: projectObj, emailNotification },
     });
   } catch (err) {
+    console.error("UPDATE STUDENT REQUEST ERROR:", err);
     res.status(400).json({ status: "fail", message: err.message });
   }
 };

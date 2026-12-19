@@ -183,7 +183,7 @@ const projectSchema = new mongoose.Schema({
         submittedByEmail: { type: String, trim: true, lowercase: true, default: '' },
         status: {
             type: String,
-            enum: ['pending', 'in_progress', 'completed', 'extra_scope'],
+            enum: ['pending', 'reviewed', 'in_progress', 'completed', 'extra_scope'],
             default: 'pending',
         },
         developerReply: { type: String, trim: true, default: '' },

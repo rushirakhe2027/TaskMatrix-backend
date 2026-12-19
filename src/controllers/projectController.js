@@ -250,7 +250,7 @@ exports.addAttachment = async (req, res) => {
 };
 
 const VALID_STAGE_IDS = new Set(ACADEMIC_STAGES.map((s) => s.id));
-const VALID_REQUEST_STATUSES = new Set(["pending", "in_progress", "completed", "extra_scope"]);
+const VALID_REQUEST_STATUSES = new Set(["pending", "reviewed", "in_progress", "completed", "extra_scope"]);
 
 const loadProjectWithCounts = async (projectId) => {
   const populatedProject = await Project.findById(projectId)
@@ -351,6 +351,12 @@ exports.updateStudentRequest = async (req, res) => {
       updateFields["studentRequests.$.developerReply"] = nextReply;
       updateFields["studentRequests.$.repliedByName"] = req.user?.name || "R Tech Team";
       updateFields["studentRequests.$.repliedAt"] = new Date();
+
+      // Automatically mark as reviewed when a reply is saved and status was still pending
+      if (nextReply && nextStatus === "pending") {
+        nextStatus = "reviewed";
+        updateFields["studentRequests.$.status"] = "reviewed";
+      }
     }
 
     if (Object.keys(updateFields).length > 0) {

@@ -520,58 +520,219 @@ exports.sendStudentInstructionEmail = async ({
     }
 
     const refCode = project.referenceCode || `PRJ-${String(project._id).slice(-6).toUpperCase()}`;
-    const categoryLabel = REQUEST_CATEGORY_LABELS[requestEntry.category] || 'Student Instruction';
+    const projectName = project.name || refCode;
+    const categoryLabel = REQUEST_CATEGORY_LABELS[requestEntry.category] || 'Project Instruction';
     const projectLink = `${TASKMATRIX_APP_URL}/projects/${project._id}`;
     const attachmentNames = files.map((f) => f.originalname);
+    const attachmentCountLabel =
+        attachmentNames.length === 1
+            ? '1 Attachment'
+            : attachmentNames.length > 1
+              ? `${attachmentNames.length} Attachments`
+              : requestEntry.driveLink
+                ? '1 External Link'
+                : 'No Attachments';
+    const sentAtLabel = new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    });
+    const viewFileHref = requestEntry.driveLink || projectLink;
+
+    const attachmentCardHtml =
+        attachmentNames.length > 0
+            ? attachmentNames
+                  .map(
+                      (fileName) => `
+                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f3f6fb;border:1px solid #e4ebf5;border-radius:14px;margin-bottom:14px;">
+                    <tr>
+                        <td style="padding:14px 16px;vertical-align:middle;width:44px;">
+                            <div style="width:36px;height:40px;border-radius:8px;background:#0a2e5c;color:#ffffff;font-size:18px;line-height:40px;text-align:center;">
+                                &#128196;
+                            </div>
+                        </td>
+                        <td style="padding:14px 8px;vertical-align:middle;">
+                            <div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.3;">${escapeHtml(requestEntry.subject)}</div>
+                            <div style="font-size:12px;color:#475569;margin-top:3px;">Attached File: ${escapeHtml(fileName)}</div>
+                        </td>
+                        <td style="padding:14px 16px;vertical-align:middle;text-align:right;white-space:nowrap;">
+                            <a href="${escapeHtml(viewFileHref)}" style="display:inline-block;background:#dcebff;color:#0a3b7c;text-decoration:none;font-size:12px;font-weight:700;padding:8px 14px;border-radius:999px;">
+                                View File &#8599;
+                            </a>
+                        </td>
+                    </tr>
+                </table>`
+                  )
+                  .join('')
+            : requestEntry.driveLink
+              ? `
+                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f3f6fb;border:1px solid #e4ebf5;border-radius:14px;margin-bottom:14px;">
+                    <tr>
+                        <td style="padding:14px 16px;vertical-align:middle;width:44px;">
+                            <div style="width:36px;height:40px;border-radius:8px;background:#0a2e5c;color:#ffffff;font-size:16px;line-height:40px;text-align:center;">
+                                &#128279;
+                            </div>
+                        </td>
+                        <td style="padding:14px 8px;vertical-align:middle;">
+                            <div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.3;">${escapeHtml(requestEntry.subject)}</div>
+                            <div style="font-size:12px;color:#475569;margin-top:3px;word-break:break-all;">${escapeHtml(requestEntry.driveLink)}</div>
+                        </td>
+                        <td style="padding:14px 16px;vertical-align:middle;text-align:right;white-space:nowrap;">
+                            <a href="${escapeHtml(requestEntry.driveLink)}" style="display:inline-block;background:#dcebff;color:#0a3b7c;text-decoration:none;font-size:12px;font-weight:700;padding:8px 14px;border-radius:999px;">
+                                View Link &#8599;
+                            </a>
+                        </td>
+                    </tr>
+                </table>`
+              : '';
+
+    const extraMetaHtml = [
+        requestEntry.preferredSlot
+            ? `<div style="margin-top:8px;font-size:12.5px;color:#0f172a;"><strong>Preferred Demo / Review Slot:</strong> ${escapeHtml(requestEntry.preferredSlot)}</div>`
+            : '',
+        requestEntry.transactionRef || requestEntry.paidAmountClaimed
+            ? `<div style="margin-top:8px;font-size:12.5px;color:#0f172a;"><strong>Payment Claim:</strong> ${requestEntry.paidAmountClaimed ? escapeHtml(formatINR(requestEntry.paidAmountClaimed)) : ''} ${requestEntry.transactionRef ? `(Ref: ${escapeHtml(requestEntry.transactionRef)})` : ''}</div>`
+            : '',
+    ]
+        .filter(Boolean)
+        .join('');
 
     const html = `
-    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
-        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
-            <div style="background:#162467;color:#ffffff;padding:22px 26px;">
-                <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#a5f3fc;font-weight:700;">
-                    ${escapeHtml(categoryLabel)} &bull; ${escapeHtml(refCode)}
-                </div>
-                <h2 style="margin:6px 0 4px;font-size:19px;font-weight:800;">${escapeHtml(project.name)}</h2>
-                <p style="margin:0;font-size:12px;color:#cbd5e1;">
-                    From ${escapeHtml(student.name)} (${escapeHtml(student.email)} &bull; ${escapeHtml(student.phone)})
-                </p>
-            </div>
-            <div style="padding:24px 26px;">
-                <h3 style="margin:0 0 10px;font-size:16px;color:#0f172a;">${escapeHtml(requestEntry.subject)}</h3>
-                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:13px;color:#334155;line-height:1.65;margin-bottom:16px;">
-                    ${escapeHtml(requestEntry.message).replace(/\n/g, '<br/>')}
-                </div>
+    <div style="font-family:'Segoe UI',Arial,Helvetica,sans-serif;background:#eef3f9;padding:24px 12px;color:#0f172a;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dbe4f0;">
+            <!-- Header Brand Bar -->
+            <tr>
+                <td style="padding:20px 26px 16px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                        <tr>
+                            <td style="vertical-align:middle;">
+                                <table role="presentation" cellpadding="0" cellspacing="0">
+                                    <tr>
+                                        <td style="vertical-align:middle;padding-right:12px;">
+                                            <div style="width:42px;height:42px;border-radius:10px;background:#0a3b7c;background-image:linear-gradient(135deg,#082854 0%,#1d75e8 100%);color:#ffffff;font-size:24px;font-weight:900;line-height:42px;text-align:center;font-style:italic;">
+                                                R
+                                            </div>
+                                        </td>
+                                        <td style="vertical-align:middle;">
+                                            <div style="font-size:17px;font-weight:800;letter-spacing:0.6px;color:#061e40;line-height:1.15;">R TECH SOLUTIONS</div>
+                                            <div style="font-size:11.5px;color:#475569;margin-top:2px;">Innovate &bull; Build &bull; Grow</div>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                            <td style="vertical-align:middle;text-align:right;font-size:12.5px;color:#334155;font-weight:500;">
+                                Project Notification
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
 
-                ${
-                    requestEntry.preferredSlot
-                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>Preferred Demo / Review Slot:</strong> ${escapeHtml(requestEntry.preferredSlot)}</p>`
-                        : ''
-                }
-                ${
-                    requestEntry.transactionRef || requestEntry.paidAmountClaimed
-                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>Payment Claim:</strong> ${requestEntry.paidAmountClaimed ? escapeHtml(formatINR(requestEntry.paidAmountClaimed)) : ''} ${requestEntry.transactionRef ? `(Ref: ${escapeHtml(requestEntry.transactionRef)})` : ''}</p>`
-                        : ''
-                }
-                ${
-                    requestEntry.driveLink
-                        ? `<p style="margin:0 0 8px;font-size:13px;color:#0f172a;"><strong>External Link:</strong> <a href="${escapeHtml(requestEntry.driveLink)}">${escapeHtml(requestEntry.driveLink)}</a></p>`
-                        : ''
-                }
-                ${
-                    attachmentNames.length > 0
-                        ? `<p style="margin:0 0 16px;font-size:12px;color:#0f766e;font-weight:700;">Attached Directly to This Email (${attachmentNames.length}): ${attachmentNames.map(escapeHtml).join(', ')}</p>`
-                        : ''
-                }
+            <!-- Navy Hero Banner (Project Name Highlighted) -->
+            <tr>
+                <td style="padding:0 22px 18px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#041f4a;background-image:linear-gradient(125deg,#03193b 0%,#083b7a 60%,#1260b8 100%);border-radius:16px;">
+                        <tr>
+                            <td style="padding:24px 20px 24px 24px;width:72px;vertical-align:middle;border-right:1px solid rgba(255,255,255,0.22);text-align:center;">
+                                <div style="display:inline-block;width:48px;height:52px;border-radius:10px;border:2px solid #ffffff;color:#60b0ff;font-size:24px;line-height:48px;font-weight:800;">
+                                    &#8679;
+                                </div>
+                            </td>
+                            <td style="padding:24px 24px 24px 20px;vertical-align:middle;">
+                                <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#6db8ff;">
+                                    ${escapeHtml(categoryLabel)}
+                                </div>
+                                <div style="font-size:26px;font-weight:800;color:#ffffff;line-height:1.15;margin-top:4px;">
+                                    ${escapeHtml(projectName)}
+                                </div>
+                                <div style="font-size:13px;color:#cfe2fb;margin-top:4px;font-weight:500;letter-spacing:0.4px;">
+                                    ${escapeHtml(refCode)}
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
 
-                <a href="${escapeHtml(projectLink)}" style="display:inline-block;background:#121212;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:12px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;">
-                    Open Project in TaskMatrix &rarr;
-                </a>
-            </div>
-        </div>
+            <!-- Main Content Card -->
+            <tr>
+                <td style="padding:0 22px 22px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #e2e8f0;border-radius:16px;background:#ffffff;">
+                        <tr>
+                            <td style="padding:20px 22px;">
+                                <!-- Sender Line -->
+                                <div style="font-size:16px;color:#334155;line-height:1.4;">
+                                    From <strong style="color:#0f172a;">${escapeHtml(student.name)}</strong>
+                                    (<a href="mailto:${escapeHtml(student.email)}" style="color:#1e62b5;text-decoration:underline;">${escapeHtml(student.email)}</a>)
+                                </div>
+                                <div style="font-size:12.5px;color:#475569;margin-top:8px;padding-bottom:14px;border-bottom:1px solid #e8eef5;">
+                                    &#128197; ${escapeHtml(sentAtLabel.toUpperCase())} &nbsp;|&nbsp; &#128206; ${escapeHtml(attachmentCountLabel)}${student.phone ? ` &nbsp;|&nbsp; &#128222; ${escapeHtml(student.phone)}` : ''}
+                                </div>
+
+                                <div style="height:14px;"></div>
+
+                                <!-- Attachment Card(s) -->
+                                ${attachmentCardHtml}
+
+                                <!-- Instruction / Message Callout -->
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#e8f3ff;border:1px solid #cfe4ff;border-radius:14px;margin-bottom:22px;">
+                                    <tr>
+                                        <td style="padding:18px 14px 18px 18px;width:40px;vertical-align:top;">
+                                            <div style="width:28px;height:28px;border-radius:999px;background:#1d75e8;color:#ffffff;font-size:15px;font-weight:800;line-height:28px;text-align:center;">
+                                                i
+                                            </div>
+                                        </td>
+                                        <td style="padding:18px 18px 18px 14px;border-left:1px solid #b8d6fa;vertical-align:top;">
+                                            <div style="font-size:16px;font-weight:800;color:#0f172a;line-height:1.3;margin-bottom:6px;">
+                                                ${escapeHtml(requestEntry.subject)}
+                                            </div>
+                                            <div style="font-size:13.5px;color:#334155;line-height:1.6;">
+                                                ${escapeHtml(requestEntry.message).replace(/\n/g, '<br/>')}
+                                            </div>
+                                            ${extraMetaHtml}
+                                        </td>
+                                    </tr>
+                                </table>
+
+                                <!-- CTA Pill Button -->
+                                <div style="text-align:center;">
+                                    <a href="${escapeHtml(projectLink)}" style="display:inline-block;background:#042454;background-image:linear-gradient(120deg,#031b40 0%,#0a3d82 100%);color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;padding:13px 30px;border-radius:999px;">
+                                        &#8599; Open Project in TaskMatrix
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+                <td style="padding:4px 26px 20px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-top:1px solid #e2e8f0;padding-top:14px;">
+                        <tr>
+                            <td style="vertical-align:middle;padding-top:12px;">
+                                <div style="font-size:14px;font-weight:800;color:#061e40;letter-spacing:0.4px;">R TECH SOLUTIONS</div>
+                                <div style="font-size:11.5px;color:#475569;margin-top:2px;">Your Partner in Innovation</div>
+                            </td>
+                            <td style="vertical-align:middle;text-align:right;padding-top:12px;border-left:1px solid #e2e8f0;padding-left:16px;font-size:11.5px;color:#334155;line-height:1.6;">
+                                <div>&#9993; tech@rtechsolutions.online</div>
+                                <div>&#127760; www.rtechsolutions.online</div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+
+            <!-- Bottom Accent Strip -->
+            <tr>
+                <td style="height:10px;background:#041f4a;background-image:linear-gradient(90deg,#041f4a 0%,#0d4ea3 65%,#1d75e8 100%);font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
+        </table>
     </div>`;
 
     const text = [
-        `[${categoryLabel}] ${project.name} (${refCode})`,
+        `[${projectName}] ${categoryLabel} (${refCode})`,
         `From: ${student.name} (${student.email} | ${student.phone})`,
         `Subject: ${requestEntry.subject}`,
         '',
@@ -594,7 +755,7 @@ exports.sendStudentInstructionEmail = async ({
 
     await dispatcher.send({
         to: recipients,
-        subject: `[${refCode}] ${categoryLabel}: ${requestEntry.subject} — ${student.name}`,
+        subject: `[${projectName}] ${categoryLabel}: ${requestEntry.subject} — ${student.name}`,
         html,
         text,
         replyTo: student.email,
@@ -619,33 +780,35 @@ exports.sendStudentPortalUpdateEmail = async ({
     }
 
     const refCode = project.referenceCode || `PRJ-${String(project._id).slice(-6).toUpperCase()}`;
+    const projectName = project.name || refCode;
     const html = `
-    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
-        <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
-            <div style="background:#162467;color:#ffffff;padding:22px 26px;">
-                <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#a5f3fc;font-weight:700;">
-                    ${escapeHtml(heading || 'Project Progress Update')} &bull; ${escapeHtml(refCode)}
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#eef3f9;padding:24px 12px;color:#0f172a;">
+        <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #dbe4f0;">
+            <div style="background:#041f4a;background-image:linear-gradient(125deg,#03193b 0%,#083b7a 60%,#1260b8 100%);color:#ffffff;padding:22px 26px;">
+                <div style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#6db8ff;font-weight:700;">
+                    ${escapeHtml(heading || 'Project Progress Update')}
                 </div>
-                <h2 style="margin:6px 0 0;font-size:19px;font-weight:800;">${escapeHtml(project.name)}</h2>
+                <h2 style="margin:6px 0 2px;font-size:22px;font-weight:800;">${escapeHtml(projectName)}</h2>
+                <div style="font-size:12px;color:#cfe2fb;">${escapeHtml(refCode)}</div>
             </div>
             <div style="padding:24px 26px;">
-                ${stageLabel ? `<div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#ecfeff;color:#0f766e;font-size:11px;font-weight:700;margin-bottom:10px;">Stage: ${escapeHtml(stageLabel)}</div>` : ''}
+                ${stageLabel ? `<div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#e8f3ff;color:#0a3b7c;font-size:11px;font-weight:700;margin-bottom:10px;">Stage: ${escapeHtml(stageLabel)}</div>` : ''}
                 <h3 style="margin:0 0 8px;font-size:16px;color:#0f172a;">${escapeHtml(title)}</h3>
                 <p style="margin:0 0 18px;font-size:13px;color:#334155;line-height:1.65;">
                     ${escapeHtml(message).replace(/\n/g, '<br/>')}
                 </p>
-                <a href="${escapeHtml(STUDENT_PORTAL_URL)}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:12px;font-weight:700;">
+                <a href="${escapeHtml(STUDENT_PORTAL_URL)}" style="display:inline-block;background:#042454;color:#ffffff;text-decoration:none;padding:11px 22px;border-radius:999px;font-size:12px;font-weight:700;">
                     Open R Tech Student Portal &rarr;
                 </a>
             </div>
         </div>
     </div>`;
 
-    const text = `${heading || 'Project Update'} — ${project.name} (${refCode})\n${stageLabel ? `Stage: ${stageLabel}\n` : ''}\n${title}\n${message}\n\nCheck live details at: ${STUDENT_PORTAL_URL}`;
+    const text = `${heading || 'Project Update'} — ${projectName} (${refCode})\n${stageLabel ? `Stage: ${stageLabel}\n` : ''}\n${title}\n${message}\n\nCheck live details at: ${STUDENT_PORTAL_URL}`;
 
     await dispatcher.send({
         to: recipients,
-        subject: `[${refCode}] ${title} — R TECH SOLUTIONS`,
+        subject: `[${projectName}] ${title} — R TECH SOLUTIONS`,
         html,
         text,
     });
